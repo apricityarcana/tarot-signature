@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sign to Confirm</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #14111c);
+    --text: var(--tg-theme-text-color, #efe9f5);
+    --hint: var(--tg-theme-hint-color, #8f89a3);
+    --accent: #b08d57;
+    --paper: #faf6ec;
+    --paper-line: #cbb98c;
+    --ink: #1b1626;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', -apple-system, sans-serif;
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 20px 20px;
+    min-height: 100%;
+  }
+
+  .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+
+  h1 {
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 600;
+    font-size: 26px;
+    margin: 0 0 4px;
+    text-align: center;
+  }
+
+  p.sub {
+    font-size: 13px;
+    color: var(--hint);
+    margin: 0 0 22px;
+    text-align: center;
+    max-width: 300px;
+    line-height: 1.5;
+  }
+
+  .pad-shell {
+    background: var(--paper);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  }
+
+  canvas {
+    display: block;
+    touch-action: none;
+    border-radius: 8px;
+    background: var(--paper);
+  }
+
+  .baseline-label {
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic;
+    font-size: 13px;
+    color: var(--paper-line);
+    text-align: center;
+    margin-top: 4px;
+    letter-spacing: 0.04em;
+  }
+
+  .actions {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  button.clear {
+    background: none;
+    border: none;
+    color: var(--hint);
+    font-size: 13px;
+    font-family: 'Inter', sans-serif;
+    letter-spacing: 0.03em;
+    padding: 8px 4px;
+    cursor: pointer;
+  }
+  button.clear:active { opacity: 0.6; }
+
+  .hint-empty {
+    font-size: 12px;
+    color: var(--hint);
+    margin-top: 10px;
+    min-height: 16px;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="eyebrow">Acknowledgment</div>
+    <h1>Please Sign Below</h1>
+    <p class="sub">Your signature or initials confirm you acknowledge this reading.</p>
+
+    <div class="pad-shell">
+      <canvas id="pad" width="300" height="150"></canvas>
+    </div>
+    <div class="baseline-label">sign here</div>
+
+    <div class="actions">
+      <button class="clear" id="clearBtn">Clear</button>
+    </div>
+    <div class="hint-empty" id="hintEmpty"></div>
+  </div>
+
+<script>
+(function () {
+  var tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+  }
+
+  var canvas = document.getElementById('pad');
+  var ctx = canvas.getContext('2d');
+  var clearBtn = document.getElementById('clearBtn');
+  var hintEmpty = document.getElementById('hintEmpty');
+
+  ctx.strokeStyle = '#1b1626';
+  ctx.lineWidth = 2.6;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  function drawBaseline() {
+    ctx.save();
+    ctx.strokeStyle = '#cbb98c';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(20, canvas.height - 28);
+    ctx.lineTo(canvas.width - 20, canvas.height - 28);
+    ctx.stroke();
+    ctx.restore();
+  }
+  drawBaseline();
+
+  // ---- Compact stroke recorder ----
+  // Progressive thinning + a hard point cap keeps the payload comfortably
+  // under Telegram's 4096-byte limit for Telegram.WebApp.sendData, no
+  // matter how much detail someone draws.
+  var MAX_TOTAL_POINTS = 500;
+
+  function distSq(x1, y1, x2, y2) {
+    var dx = x2 - x1, dy = y2 - y1;
+    return dx * dx + dy * dy;
+  }
+
+  var recorder = {
+    strokes: [],
+    current: null,
+    totalPoints: 0,
+    minDist: function () {
+      if (this.totalPoints < 200) return 3;
+      if (this.totalPoints < 350) return 6;
+      return 12;
+    },
+    start: function (x, y) {
+      if (this.totalPoints >= MAX_TOTAL_POINTS) return;
+      this.current = [Math.round(x), Math.round(y)];
+      this.totalPoints++;
+    },
+    move: function (x, y) {
+      if (!this.current || this.totalPoints >= MAX_TOTAL_POINTS) return;
+      var n = this.current.length;
+      var lastX = this.current[n - 2], lastY = this.current[n - 1];
+      var d = this.minDist();
+      if (distSq(lastX, lastY, x, y) >= d * d) {
+        this.current.push(Math.round(x), Math.round(y));
+        this.totalPoints++;
+      }
+    },
+    end: function () {
+      if (this.current && this.current.length >= 2) {
+        this.strokes.push(this.current);
+      }
+      this.current = null;
+    },
+    isEmpty: function () {
+      return this.strokes.length === 0;
+    },
+    reset: function () {
+      this.strokes = [];
+      this.current = null;
+      this.totalPoints = 0;
+    },
+    toJSON: function () {
+      return JSON.stringify(this.strokes);
+    }
+  };
+
+  var drawing = false;
+
+  function pointFromEvent(e) {
+    var rect = canvas.getBoundingClientRect();
+    var scaleX = canvas.width / rect.width;
+    var scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    drawing = true;
+    var p = pointFromEvent(e);
+    recorder.start(p.x, p.y);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    canvas.setPointerCapture && e.pointerId != null && canvas.setPointerCapture(e.pointerId);
+  }
+
+  function onMove(e) {
+    if (!drawing) return;
+    e.preventDefault();
+    var p = pointFromEvent(e);
+    recorder.move(p.x, p.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  }
+
+  function onUp(e) {
+    if (!drawing) return;
+    drawing = false;
+    recorder.end();
+    updateMainButton();
+  }
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+
+  clearBtn.addEventListener('click', function () {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawBaseline();
+    recorder.reset();
+    hintEmpty.textContent = '';
+    updateMainButton();
+  });
+
+  function updateMainButton() {
+    if (!tg) return;
+    if (recorder.isEmpty()) {
+      tg.MainButton.hide();
+    } else {
+      tg.MainButton.setText('Submit Signature');
+      tg.MainButton.show();
+      tg.MainButton.enable();
+    }
+  }
+
+  function submit() {
+    if (recorder.isEmpty()) {
+      hintEmpty.textContent = 'Please sign before submitting.';
+      return;
+    }
+    var payload = recorder.toJSON();
+    tg.sendData(payload);
+  }
+
+  if (tg) {
+    tg.MainButton.onClick(submit);
+    updateMainButton();
+  }
+})();
+</script>
+</body>
+</html>
