@@ -117,14 +117,14 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="eyebrow">Acknowledgment</div>
-    <h1>Please Sign Below</h1>
-    <p class="sub">Your signature or initials confirm you acknowledge this reading.</p>
+    <div class="eyebrow" id="eyebrow">Acknowledgment</div>
+    <h1 id="heading">Please Sign Below</h1>
+    <p class="sub" id="subtitle">Your signature or initials confirm you acknowledge this reading.</p>
 
     <div class="pad-shell">
       <canvas id="pad" width="300" height="150"></canvas>
     </div>
-    <div class="baseline-label">sign here</div>
+    <div class="baseline-label" id="baseline">sign here</div>
 
     <div class="actions">
       <button class="clear" id="clearBtn">Clear</button>
@@ -134,6 +134,41 @@
 
 <script>
 (function () {
+  var TEXTS = {
+    en: {
+      eyebrow: 'Acknowledgment',
+      heading: 'Please Sign Below',
+      subtitle: 'Your signature or initials confirm you acknowledge this reading.',
+      baseline: 'sign here',
+      clear: 'Clear',
+      submit: 'Submit Signature',
+      emptyHint: 'Please sign before submitting.'
+    },
+    zh: {
+      eyebrow: '\u7b7e\u540d\u786e\u8ba4',
+      heading: '\u8bf7\u5728\u4e0b\u65b9\u7b7e\u540d',
+      subtitle: '\u4f60\u7684\u7b7e\u540d\u6216\u7f29\u5199\u7528\u4ee5\u786e\u8ba4\u4f60\u5df2\u77e5\u6089\u5e76\u540c\u610f\u672c\u6b21\u5360\u535c\u3002',
+      baseline: '\u7b7e\u540d\u5904',
+      clear: '\u6e05\u9664',
+      submit: '\u63d0\u4ea4\u7b7e\u540d',
+      emptyHint: '\u8bf7\u5148\u7b7e\u540d\u518d\u63d0\u4ea4\u3002'
+    }
+  };
+
+  function getLang() {
+    var params = new URLSearchParams(window.location.search);
+    return params.get('lang') === 'zh' ? 'zh' : 'en';
+  }
+
+  var lang = getLang();
+  var t = TEXTS[lang];
+  document.documentElement.lang = lang;
+  document.getElementById('eyebrow').textContent = t.eyebrow;
+  document.getElementById('heading').textContent = t.heading;
+  document.getElementById('subtitle').textContent = t.subtitle;
+  document.getElementById('baseline').textContent = t.baseline;
+  document.getElementById('clearBtn').textContent = t.clear;
+
   var tg = window.Telegram && window.Telegram.WebApp;
   if (tg) {
     tg.ready();
@@ -272,7 +307,7 @@
     if (recorder.isEmpty()) {
       tg.MainButton.hide();
     } else {
-      tg.MainButton.setText('Submit Signature');
+      tg.MainButton.setText(t.submit);
       tg.MainButton.show();
       tg.MainButton.enable();
     }
@@ -280,7 +315,7 @@
 
   function submit() {
     if (recorder.isEmpty()) {
-      hintEmpty.textContent = 'Please sign before submitting.';
+      hintEmpty.textContent = t.emptyHint;
       return;
     }
     var payload = recorder.toJSON();
